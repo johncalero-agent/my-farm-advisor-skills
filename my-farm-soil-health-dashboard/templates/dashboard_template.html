@@ -1,0 +1,1996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Row Crop Intelligence Dashboard</title>
+<!-- D3 + Observable Plot (Plot UMD requires d3 peer dep) -->
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6/dist/plot.umd.min.js"></script>
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --text-secondary: #475569;
+    --border: #e2e8f0;
+    --primary: #166534;
+    --critical: #dc2626;
+    --warning: #d97706;
+    --healthy: #16a34a;
+    --accent: #2563eb;
+    --financial: #059669;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .container { max-width: 1400px; margin: 0 auto; padding: 12px; }
+  header {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 0;
+    margin-bottom: 8px;
+  }
+  header h1 { font-size: 1.75rem; font-weight: 700; color: var(--primary); }
+  header p { color: var(--text-secondary); margin-top: 4px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    text-align: center;
+  }
+  .kpi-value { font-size: 1.75rem; font-weight: 700; color: var(--accent); }
+  .kpi-value.financial { color: var(--financial); }
+  .kpi-value.critical { color: var(--critical); }
+  .kpi-label { font-size: 0.875rem; color: var(--text-secondary); margin-top: 4px; }
+  .controls {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 24px;
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .control-group { display: flex; flex-direction: column; gap: 4px; }
+  .control-group label { font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; }
+  select, button {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    font-weight: 600;
+  }
+  button:hover { opacity: 0.9; }
+  .section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  .section h2 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .section-header h2 {
+    margin-bottom: 0;
+  }
+  .section p.description {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    margin-bottom: 16px;
+  }
+  .chart { width: 100%; overflow-x: auto; }
+
+  /* Dropdown sections */
+  .dropdown {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  .dropdown-header {
+    padding: 12px 16px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f1f5f9;
+    border-bottom: 1px solid transparent;
+    transition: background 0.2s;
+  }
+  .dropdown-header:hover { background: #e2e8f0; }
+  .dropdown-header h2 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .dropdown-header .chevron {
+    font-size: 1rem;
+    color: var(--text-secondary);
+    transition: transform 0.2s;
+  }
+  .dropdown.open .dropdown-header .chevron { transform: rotate(180deg); }
+  .dropdown.open .dropdown-header { border-bottom-color: var(--border); }
+  .dropdown-body {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease-out;
+  }
+  .dropdown.open .dropdown-body {
+    max-height: 2000px;
+    padding: 20px;
+    transition: max-height 0.5s ease-in;
+  }
+
+  .alert-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .alert-card {
+    border-left: 4px solid;
+    border-radius: 6px;
+    padding: 16px;
+    background: var(--bg);
+  }
+  .alert-card.critical { border-color: var(--critical); background: #fef2f2; }
+  .alert-card.warning { border-color: var(--warning); background: #fffbeb; }
+  .alert-card.healthy { border-color: var(--healthy); background: #f0fdf4; }
+  .alert-title { font-weight: 700; font-size: 1rem; margin-bottom: 8px; }
+  .alert-message { font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 8px; }
+  .alert-recommendation {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text);
+    background: rgba(255,255,255,0.7);
+    padding: 8px;
+    border-radius: 4px;
+  }
+  .field-legend {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 12px;
+    font-size: 0.8rem;
+    background: rgba(255,255,255,0.92);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 14px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-color { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; }
+  .legend-gradient { width: 100%; height: 14px; border-radius: 3px; margin: 2px 0; }
+  .legend-labels { display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--text-secondary); }
+  .field-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+  .field-table th, .field-table td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .field-table th {
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    font-size: 0.75rem;
+  }
+  .interpretation {
+    background: #eff6ff;
+    border-left: 4px solid var(--accent);
+    padding: 16px;
+    border-radius: 6px;
+    margin-bottom: 24px;
+  }
+  .interpretation h3 { font-size: 1rem; margin-bottom: 8px; }
+  .interpretation p { font-size: 0.875rem; color: var(--text-secondary); }
+  .data-gaps {
+    background: #fffbeb;
+    border-left: 4px solid var(--warning);
+    padding: 16px;
+    border-radius: 6px;
+    margin-bottom: 24px;
+  }
+  .data-gaps h3 { font-size: 1rem; margin-bottom: 8px; }
+  .data-gaps p, .data-gaps li { font-size: 0.875rem; color: var(--text-secondary); }
+  footer {
+    text-align: center;
+    padding: 24px;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+  }
+  /* Leaflet map styles */
+  #field-map {
+    width: 100%;
+    height: 380px;
+    border-radius: 6px;
+    z-index: 1;
+  }
+  .leaflet-container { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .field-label {
+    background: rgba(255,255,255,0.9);
+    border: 1px solid #333;
+    border-radius: 3px;
+    padding: 1px 3px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #000;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  .score-strong { color: #16a34a; }
+  .score-moderate { color: #d97706; }
+  .score-weak { color: #dc2626; }
+  .compass-rose {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    width: 64px;
+    height: 64px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.75rem;
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+  }
+  .compass-rose .center-dot {
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    position: absolute;
+  }
+  .compass-rose .dir {
+    position: absolute;
+    font-size: 0.65rem;
+    font-weight: 700;
+  }
+  .compass-rose .dir.n { top: 4px; left: 50%; transform: translateX(-50%); color: var(--critical); }
+  .compass-rose .dir.s { bottom: 4px; left: 50%; transform: translateX(-50%); }
+  .compass-rose .dir.e { right: 4px; top: 50%; transform: translateY(-50%); }
+  .compass-rose .dir.w { left: 4px; top: 50%; transform: translateY(-50%); }
+  .compass-rose .arrow-n {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-bottom: 8px solid var(--critical);
+  }
+  .fin-bar-positive { fill: var(--healthy); }
+  .fin-bar-negative { fill: var(--critical); }
+
+  .chart-title {
+    font-weight: 600; font-size: 0.85rem; margin-bottom: 4px;
+    color: var(--text);
+  }
+
+  /* Map popup */
+  .field-popup h4 { margin: 0 0 4px; font-size: 0.95rem; }
+  .field-popup p { margin: 3px 0; font-size: 0.82rem; }
+  .field-popup .gap-negative { color: var(--critical); font-weight: 700; }
+  .field-popup .gap-positive { color: var(--healthy); font-weight: 700; }
+  .field-popup hr { margin: 5px 0; border: none; border-top: 1px solid var(--border); }
+  .field-popup .popup-label { color: var(--text-secondary); font-size: 0.75rem; }
+
+  /* Compact header with inline stats */
+  .header-inner {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+  .header-title { flex: 0 0 auto; }
+  .header-right {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+
+  /* Header field cards row */
+  .field-cards-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  .header-legend-bar {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    justify-content: flex-end;
+  }
+  .legend-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    display: inline-block; margin-right: 2px; vertical-align: middle;
+  }
+  .header-field-card {
+    padding: 4px 10px;
+    border-radius: 5px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1.5px solid var(--border);
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--card);
+  }
+  .header-field-card:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+  .header-field-card.active { box-shadow: 0 0 0 2px var(--accent); }
+  .header-field-card.critical { border-left-color: #dc2626; }
+  .header-field-card.healthy { border-left-color: #16a34a; }
+  .header-field-card .status-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  /* Header field detail panel (expandable) */
+  .header-field-detail {
+    display: none;
+    margin-top: 10px;
+    padding: 12px 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+  .header-field-detail.open { display: block; }
+  .header-field-detail .hdr-detail-row {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .header-field-detail .hdr-stat {
+    display: flex;
+    flex-direction: column;
+  }
+  .header-field-detail .hdr-stat .hdr-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.2px;
+  }
+  .header-field-detail .hdr-stat .hdr-value {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .header-field-detail .hdr-full-btn {
+    margin-left: auto;
+    padding: 5px 14px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .header-field-detail .hdr-full-btn:hover { opacity: 0.85; }
+  .header-field-detail .hdr-text {
+    flex: 1; min-width: 200px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .header-field-detail .hdr-text .hdr-message {
+    font-size: 0.78rem; color: var(--text-secondary);
+  }
+  .header-field-detail .hdr-text .hdr-rec {
+    font-size: 0.75rem; font-weight: 600;
+  }
+  .header-field-detail .hdr-text .hdr-see {
+    font-size: 0.7rem; color: var(--text-secondary); font-style: italic;
+  }
+
+  /* Soil data panel (right column below map) */
+  #soil-data-panel { margin-top: 12px; }
+  #weather-data-panel { margin-top: 12px; }
+  .soil-panel { font-size: 0.82rem; }
+  .soil-panel h3 {
+    font-size: 1rem; font-weight: 600; margin: 0 0 8px;
+  }
+  .soil-score-box {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px; border-radius: 6px;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .soil-score-box .score-big {
+    font-size: 2rem; font-weight: 800; line-height: 1;
+  }
+  .soil-score-box .score-big.strong { color: #16a34a; }
+  .soil-score-box .score-big.moderate { color: #eab308; }
+  .soil-score-box .score-big.weak { color: #dc2626; }
+  .soil-score-box .score-details { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .soil-score-box .score-details span {
+    font-size: 0.75rem; white-space: nowrap;
+  }
+  .soil-score-box .score-details .label { color: var(--text-secondary); }
+  .soil-metrics-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px;
+    padding: 10px 14px; border: 1px solid var(--border);
+    border-radius: 6px; margin-bottom: 10px;
+  }
+  .soil-metrics-grid .metric {
+    display: flex; justify-content: space-between;
+    padding: 3px 0; font-size: 0.78rem;
+  }
+  .soil-metrics-grid .metric .mlabel { color: var(--text-secondary); }
+  .soil-metrics-grid .metric .mvalue { font-weight: 600; }
+  .soil-impact-box {
+    padding: 10px 14px; border: 1px solid var(--border);
+    border-radius: 6px; margin-bottom: 8px;
+    font-size: 0.78rem; line-height: 1.5;
+  }
+  .soil-impact-box h4 { margin: 0 0 4px; font-size: 0.82rem; font-weight: 600; }
+  .soil-impact-box .rec {
+    display: block; margin-top: 6px;
+    padding: 6px 10px; border-radius: 4px;
+    font-weight: 600; font-size: 0.78rem;
+  }
+  .soil-impact-box .rec.critical { background: #fef2f2; color: #dc2626; }
+  .soil-impact-box .rec.healthy { background: #f0fdf4; color: #16a34a; }
+  .soil-empty {
+    text-align: center; color: var(--text-secondary);
+    font-size: 0.82rem; padding: 24px 0;
+  }
+
+  /* Primary grid: chart + map side by side */
+  .primary-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 1100px) {
+    .primary-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Compact controls */
+  /* Field alert cards (left column) */
+  .field-card {
+    border-left: 4px solid #94a3b8;
+    border-radius: 6px;
+    padding: 8px 12px;
+    background: var(--bg);
+    margin-bottom: 6px;
+    cursor: pointer;
+    transition: box-shadow 0.15s, transform 0.15s;
+  }
+  .field-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.12); transform: translateX(2px); }
+  .field-card.critical { border-color: var(--critical); background: #fef2f2; }
+  .field-card.warning { border-color: var(--warning); background: #fffbeb; }
+  .field-card.healthy { border-color: var(--healthy); background: #f0fdf4; }
+  .field-card.no-data { border-color: #94a3b8; background: #f8fafc; }
+  .field-card.selected {
+    box-shadow: 0 0 0 2px var(--accent);
+    transform: translateX(2px);
+  }
+  .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+  .card-field-id { font-weight: 700; font-size: 0.85rem; }
+  .card-alert-title { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+  .card-bottom { display: flex; justify-content: space-between; align-items: center; }
+  .card-soil-score { font-size: 0.72rem; color: var(--text-secondary); }
+  .card-yield-gap { font-size: 0.72rem; font-weight: 700; }
+  .card-yield-gap.negative { color: var(--critical); }
+  .card-yield-gap.positive { color: var(--healthy); }
+  .card-message { font-size: 0.8rem; color: var(--text-secondary); margin: 4px 0; }
+  .card-recommendation { font-size: 0.78rem; font-weight: 600; color: var(--text); background: rgba(255,255,255,0.7); padding: 6px; border-radius: 4px; }
+
+  /* Detail panel */
+  .detail-panel { display: flex; flex-direction: column; gap: 10px; }
+  .detail-back-btn {
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    color: var(--accent); text-align: left; width: fit-content;
+  }
+  .detail-back-btn:hover { background: #eff6ff; }
+  .detail-section {
+    background: var(--bg); border-radius: 6px; padding: 12px;
+    border-left: 3px solid var(--border);
+  }
+  .detail-section h4 {
+    font-size: 0.8rem; font-weight: 700; margin-bottom: 8px;
+    color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .detail-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .detail-stat { text-align: center; }
+  .detail-label { display: block; font-size: 0.65rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.3px; }
+  .detail-value { display: block; font-size: 0.95rem; font-weight: 700; margin-top: 2px; }
+
+
+  /* Chart toggle buttons */
+  .chart-toggle {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .chart-toggle button {
+    padding: 5px 12px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .chart-toggle button.active {
+    background: var(--accent);
+    color: white;
+    border-color: var(--accent);
+  }
+  .chart-toggle button:hover:not(.active) {
+    background: #f1f5f9;
+  }
+  .chart-year-toggle {
+    display: flex; gap: 4px; align-items: center; margin-bottom: 8px;
+  }
+  .chart-year-toggle label {
+    font-size: 0.75rem; font-weight: 600; color: var(--text-secondary);
+    text-transform: uppercase; white-space: nowrap; margin-right: 4px;
+  }
+  .chart-year-toggle button {
+    padding: 3px 10px; font-size: 0.78rem; font-weight: 600;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--card); color: var(--text-secondary);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .chart-year-toggle button.active {
+    background: var(--accent); color: white; border-color: var(--accent);
+  }
+  .chart-year-toggle button:hover:not(.active) { background: #f1f5f9; }
+  #chart-container {
+    width: 100%;
+    min-height: 200px;
+    margin-bottom: 8px;
+  }
+  #chart-container svg {
+    width: 100%;
+    height: auto;
+  }
+
+  /* Year slider for map */
+  .year-slider {
+    display: flex; gap: 4px; align-items: center; margin-bottom: 8px;
+  }
+  .year-slider label {
+    font-size: 0.75rem; font-weight: 600; color: var(--text-secondary);
+    text-transform: uppercase; white-space: nowrap; margin-right: 6px;
+  }
+  .year-slider button {
+    padding: 3px 10px; font-size: 0.78rem; font-weight: 600;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--card); color: var(--text-secondary);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .year-slider button.active {
+    background: var(--accent); color: white; border-color: var(--accent);
+  }
+  .year-slider button:hover:not(.active) { background: #f1f5f9; }
+
+  /* Map view toggle */
+  .map-view-toggle {
+    display: flex; gap: 4px; margin-bottom: 6px;
+  }
+  .map-view-toggle button {
+    padding: 3px 10px; font-size: 0.78rem; font-weight: 600;
+    border: 1px solid var(--border); border-radius: 5px;
+    background: var(--card); color: var(--text-secondary);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .map-view-toggle button.active {
+    background: var(--accent); color: white; border-color: var(--accent);
+  }
+  .map-view-toggle button:hover:not(.active) { background: #f1f5f9; }
+
+  /* Year detail table */
+  .year-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-top: 6px; }
+  .year-table th {
+    padding: 5px 6px; text-align: left; font-weight: 600;
+    color: var(--text-secondary); text-transform: uppercase; font-size: 0.7rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .year-table td {
+    padding: 4px 6px; border-bottom: 1px solid var(--border);
+  }
+  .year-table tr:last-child td { border-bottom: none; }
+  .year-table .crop-badge {
+    display: inline-block; padding: 1px 6px; border-radius: 3px;
+    font-weight: 600; font-size: 0.7rem; color: white;
+  }
+  .crop-corn { background: #f59e0b; }
+  .crop-soybeans { background: #16a34a; }
+  .crop-wheat { background: #92400e; }
+  .crop-other { background: #94a3b8; }
+
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<header>
+  <div class="header-inner">
+    <div class="header-title">
+      <h1>Row Crop Intelligence Dashboard</h1>
+      <p>Grower: <strong id="grower-name"></strong> &nbsp;|&nbsp; Farm: <strong id="farm-name"></strong></p>
+    </div>
+    <div class="header-right">
+      <div class="field-cards-row" id="header-field-cards"></div>
+      <div class="header-legend-bar">Your fields — click a field for details. &ensp;<span><span class="legend-dot" style="background:#dc2626"></span>Below County Benchmark</span> &ensp;<span><span class="legend-dot" style="background:#16a34a"></span>At or Above County Benchmark</span></div>
+    </div>
+  </div>
+  <div class="header-field-detail" id="header-field-detail"></div>
+</header>
+
+<!-- Primary Grid: Field Alerts + Field Map -->
+<div class="primary-grid">
+  <div class="section" style="display:flex;flex-direction:column;">
+    <div class="section-header">
+      <h2>Your Farms vs the County Average</h2>
+      <div class="chart-toggle" id="chart-toggle-bar">
+        <button class="active" data-chart="yield" onclick="setChart('yield')">Yield Comparison</button>
+        <button data-chart="financial" onclick="setChart('financial')">Financial Impact</button>
+      </div>
+    </div>
+    <div class="chart-year-toggle" id="chart-year-bar">
+      <label>Corn Year:</label>
+      <button data-year="2021" onclick="setChartYear(2021)">2021</button>
+      <button data-year="2022" class="active" onclick="setChartYear(2022)">2022</button>
+      <button data-year="2023" onclick="setChartYear(2023)">2023</button>
+    </div>
+    <div id="chart-container"></div>
+    <div id="alert-column" style="flex:1;"></div>
+  </div>
+
+  <div class="section" style="position:relative;">
+    <div class="section-header">
+      <h2>Field Map</h2>
+      <div class="map-view-toggle" id="map-view-bar">
+        <button data-view="soil" class="active" onclick="setMapView('soil')">Soil Health</button>
+        <button data-view="crop" onclick="setMapView('crop')">Crop Rotation</button>
+        <button data-view="weather" onclick="setMapView('weather')">Weather</button>
+      </div>
+    </div>
+    <div class="year-slider" id="year-slider-bar">
+      <label>Map Year</label>
+      <button data-year="2021" onclick="setMapYear(2021)">2021</button>
+      <button data-year="2022" onclick="setMapYear(2022)">2022</button>
+      <button data-year="2023" class="active" onclick="setMapYear(2023)">2023</button>
+    </div>
+    <div class="year-slider" id="weather-metric-bar" style="display:none;">
+      <label>Metric</label>
+      <button data-metric="precip" class="active" onclick="setWeatherMetric('precip')">Precip</button>
+      <button data-metric="temp" onclick="setWeatherMetric('temp')">Temp</button>
+      <button data-metric="gdd" onclick="setWeatherMetric('gdd')">GDD</button>
+      <button data-metric="heat" onclick="setWeatherMetric('heat')">Heat Stress</button>
+    </div>
+    <div id="field-map"></div>
+    <div class="field-legend" id="map-legend"></div>
+    <div id="weather-data-panel"></div>
+    <div id="soil-data-panel"></div>
+   </div>
+</div>
+
+<!-- Dropdown: Data Gaps Notice -->
+<div class="dropdown" id="dd-gaps">
+  <div class="dropdown-header" onclick="toggleDropdown('dd-gaps')">
+    <h2>Data Gaps & Methodology Notes</h2>
+    <span class="chevron">&#9662;</span>
+  </div>
+  <div class="dropdown-body">
+    <div class="data-gaps">
+      <h3>Yield Analysis Scope</h3>
+      <p>Yield estimates use county-calibrated NDVI regression (corn: ±15–20 bu/acre). County yield = USDA NASS survey for DeKalb County, IL. Analysis compares each field's estimated yield against the county benchmark to identify underperforming areas.</p>
+    </div>
+    <div class="data-gaps">
+      <h3>Sources</h3>
+      <p>SSURGO (NRCS), Sentinel-2/Landsat (USGS), NASA POWER, CDL (NASS), USDA NASS Quick Stats, OpenStreetMap. USDA API key stored as environment variable per project policy.</p>
+    </div>
+    <div class="data-gaps">
+      <h3>How This Dashboard Creates Value for the Farmer</h3>
+      <p>This dashboard turns raw field data into a decision-support tool by connecting four layers of information — soil, weather, crop records, and financial benchmarks — into a single picture of each field's performance.</p>
+      <ul style="margin:6px 0 0 18px;line-height:1.6;font-size:0.82rem;">
+        <li><strong>Quantifies missed revenue.</strong> The revenue gap metric compares each field's estimated yield against the DeKalb County benchmark and multiplies by market price, showing exactly how much money an underperforming field leaves on the table each year. The chart labels the total loss from underperforming fields so a grower can prioritize the biggest financial opportunities first.</li>
+        <li><strong>Isolates cause from weather.</strong> Because the yield gap repeats across multiple weather years, the dashboard can separate structural soil constraints (drainage, organic matter, pH, water storage) from transient events. The Climate Context panel shows whether a specific year was weather-stressed, preventing a grower from misattributing a soil problem to a bad year or vice versa.</li>
+        <li><strong>Generates actionable recommendations.</strong> Each field with a gap produces specific action items — tile drainage for poorly drained soils, lime for low pH, cover crops and organic amendments to build organic matter, or an agronomist consultation for unexplained gaps. These recommendations are tied directly to the measured soil property that is limiting yield.</li>
+        <li><strong>Prioritizes decisions by financial impact.</strong> Instead of treating all fields equally, the dashboard ranks fields by revenue gap and soil constraint severity, so a grower knows where a dollar of intervention will return the most.</li>
+        <li><strong>Closes the loop.</strong> Re-running this dashboard each year lets a grower track whether interventions (e.g., new drainage) are improving both NDVI and revenue on problem fields.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Generated by My Farm Advisor — Row Crop Intelligence Dashboard<br>
+  Data sources: SSURGO (NRCS), Sentinel-2/Landsat (USGS), NASA POWER, CDL (NASS), USDA NASS Quick Stats, OpenStreetMap
+</footer>
+
+</div>
+
+<script>
+// =============================================================================
+// EMBEDDED DATA (injected by Python generation script)
+// =============================================================================
+const DASHBOARD_DATA = {{DASHBOARD_DATA}};
+
+// =============================================================================
+// HELPERS
+// =============================================================================
+function shortFieldId(fieldId) {
+  return fieldId.replace('osm-', '').slice(-4);
+}
+
+// =============================================================================
+// STATE
+// =============================================================================
+let selectedField = null;
+let currentChart = 'yield';
+let chartYear = 2022;
+let mapYear = 2023;
+let mapView = 'soil';
+let weatherMetric = 'precip';
+let map = null;
+let geojsonLayer = null;
+let satelliteLayer = null;
+let labelLines = [];
+
+// =============================================================================
+// YEAR-DATA HELPERS
+// =============================================================================
+function getFieldYearData(field, year) {
+  const ny = (field.ndvi_years || []).find(y => y.year === year);
+  if (!ny) return null;
+  if (ny.corn_estimated_yield != null && ny.corn_county_yield != null) {
+    return {
+      yield: ny.corn_estimated_yield,
+      county: ny.corn_county_yield,
+      gap: ny.corn_estimated_yield - ny.corn_county_yield,
+      revenue_gap: ny.corn_revenue_gap,
+      acres: ny.corn_acres || field.area_acres,
+      crop: ny.dominant_crop || ny.crop || 'Unknown',
+    };
+  }
+  if (ny.estimated_yield != null && ny.county_yield != null) {
+    return {
+      yield: ny.estimated_yield,
+      county: ny.county_yield,
+      gap: ny.estimated_yield - ny.county_yield,
+      revenue_gap: ny.revenue_gap,
+      acres: field.area_acres,
+      crop: ny.crop,
+    };
+  }
+  return null;
+}
+
+// =============================================================================
+// WEATHER HELPERS
+// =============================================================================
+const WEATHER_METRICS = {
+  precip: {
+    label: 'Growing Season Precip',
+    unit: 'in',
+    key: 'growing_season_precip_in',
+    min: 18,
+    max: 32,
+    digits: 1,
+    gradient: '#b0e0e6, #1e90ff, #000080',
+  },
+  temp: {
+    label: 'Max Temp',
+    unit: '°F',
+    key: 'max_temp_f',
+    min: 85,
+    max: 105,
+    digits: 0,
+    gradient: '#fde047, #f97316, #b91c1c',
+  },
+  gdd: {
+    label: 'Season GDD',
+    unit: 'GDD',
+    key: 'season_gdd',
+    min: 2500,
+    max: 3800,
+    digits: 0,
+    gradient: '#d9f99d, #84cc16, #145a32',
+  },
+  heat: {
+    label: 'Heat Stress Days',
+    unit: 'days',
+    key: 'heat_stress_days',
+    min: 0,
+    max: 10,
+    digits: 0,
+    gradient: '#ffffe0, #b91c1c',
+  },
+};
+
+const WEATHER_COLOR_STOPS = {
+  precip: [[18, [176, 224, 230]], [25, [30, 144, 255]], [32, [0, 0, 128]]],
+  temp: [[85, [253, 224, 71]], [95, [249, 115, 22]], [105, [185, 28, 28]]],
+  gdd: [[2500, [217, 249, 157]], [3150, [132, 204, 22]], [3800, [20, 90, 50]]],
+  heat: [[0, [255, 255, 224]], [10, [185, 28, 28]]],
+};
+
+function getFieldWeather(field, year, metric) {
+  const ny = (field.ndvi_years || []).find(y => y.year === year);
+  if (!ny) return null;
+  const key = WEATHER_METRICS[metric].key;
+  return ny[key] != null ? ny[key] : null;
+}
+
+function weatherColor(metric, value) {
+  const stops = WEATHER_COLOR_STOPS[metric];
+  if (!stops) return '#e5e7eb';
+  const lo = stops[0][0];
+  const hi = stops[stops.length - 1][0];
+  const clamped = Math.max(lo, Math.min(hi, value));
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [p1, c1] = stops[i];
+    const [p2, c2] = stops[i + 1];
+    if (clamped >= p1 && clamped <= p2) {
+      const span = p2 - p1;
+      const f = span === 0 ? 0 : (clamped - p1) / span;
+      const r = Math.round(c1[0] + (c2[0] - c1[0]) * f);
+      const g = Math.round(c1[1] + (c2[1] - c1[1]) * f);
+      const b = Math.round(c1[2] + (c2[2] - c1[2]) * f);
+      return `rgb(${r},${g},${b})`;
+    }
+  }
+  return 'rgb(150,150,150)';
+}
+
+function formatWeather(metric, value) {
+  const m = WEATHER_METRICS[metric];
+  return value.toFixed(m.digits) + ' ' + m.unit;
+}
+
+// =============================================================================
+// INITIALIZATION
+// =============================================================================
+function init() {
+  document.getElementById('grower-name').textContent = DASHBOARD_DATA.grower;
+  document.getElementById('farm-name').textContent = DASHBOARD_DATA.farm;
+
+  // Hide year slider by default (soil view)
+  document.getElementById('year-slider-bar').style.display = 'none';
+  document.getElementById('weather-metric-bar').style.display = 'none';
+  document.getElementById('weather-data-panel').style.display = 'none';
+
+  renderHeaderFieldCards();
+  renderAll();
+}
+
+function resetFilters() {
+  selectedField = null;
+  document.getElementById('header-field-detail').classList.remove('open');
+  document.querySelectorAll('.header-field-card').forEach(c => c.classList.remove('active'));
+  renderAll();
+}
+
+function toggleDropdown(id) {
+  const el = document.getElementById(id);
+  el.classList.toggle('open');
+}
+
+// =============================================================================
+// FILTERING
+// =============================================================================
+function getBaseFilteredFields() {
+  return DASHBOARD_DATA.fields;
+}
+
+function getFilteredData() {
+  let fields = getBaseFilteredFields();
+  
+  // If a field is selected, filter to just that field (but keep all its years for context)
+  if (selectedField) {
+    fields = fields.filter(f => f.field_id === selectedField);
+  }
+  
+  return fields;
+}
+
+function getMapFields() {
+  return getBaseFilteredFields();
+}
+
+// =============================================================================
+// KPI BANNER
+// =============================================================================
+
+// =============================================================================
+// HEADER FIELD CARDS
+// =============================================================================
+function renderHeaderFieldCards() {
+  const fields = DASHBOARD_DATA.fields;
+  const container = document.getElementById('header-field-cards');
+  const detail = document.getElementById('header-field-detail');
+
+  // Sort: critical first (negative gap), then healthy
+  const sorted = [...fields].sort((a, b) => {
+    const agd = getFieldYearData(a, chartYear);
+    const bgd = getFieldYearData(b, chartYear);
+    const ag = agd && agd.gap < 0 ? 0 : 1;
+    const bg = bgd && bgd.gap < 0 ? 0 : 1;
+    return ag - bg;
+  });
+
+  container.innerHTML = sorted.map(f => {
+    const yd = getFieldYearData(f, chartYear);
+    const isGap = yd ? yd.gap < 0 : false;
+    const cls = isGap ? 'critical' : 'healthy';
+    const dotColor = isGap ? '#dc2626' : '#16a34a';
+    const active = selectedField === f.field_id ? ' active' : '';
+    return `<div class="header-field-card ${cls}${active}" data-fid="${f.field_id}" onclick="selectFieldFromHeader('${f.field_id}')">
+      <span class="status-dot" style="background:${dotColor}"></span>${shortFieldId(f.field_id)}
+    </div>`;
+  }).join('');
+}
+
+function selectFieldFromHeader(fieldId) {
+  const detail = document.getElementById('header-field-detail');
+  const prevSelected = selectedField;
+
+  // Toggle: clicking same card closes detail
+  if (prevSelected === fieldId && detail.classList.contains('open')) {
+    detail.classList.remove('open');
+    selectedField = null;
+    // Reset active state
+    document.querySelectorAll('.header-field-card').forEach(c => c.classList.remove('active'));
+    renderAll();
+    return;
+  }
+
+  selectedField = fieldId;
+  const field = DASHBOARD_DATA.fields.find(f => f.field_id === fieldId);
+  if (!field) return;
+
+  // Update active card
+  document.querySelectorAll('.header-field-card').forEach(c => {
+    c.classList.toggle('active', c.dataset.fid === fieldId);
+  });
+
+  // Fill detail panel (summary mode - Option B)
+  const yd = getFieldYearData(field, chartYear);
+  const gap = yd ? yd.gap : null;
+  const revenueGap = gap != null ? gap * field.area_acres * CORN_PRICE : null;
+  const gapSign = gap != null && gap >= 0 ? '+' : '';
+  const revSign = revenueGap != null && revenueGap >= 0 ? '+' : '';
+  const gapColor = gap != null && gap < 0 ? '#dc2626' : '#16a34a';
+  const yearLabel = `Corn ${chartYear}`;
+  const gapDisplay = gap != null ? gapSign + gap.toFixed(1) + ' bu/ac' : 'N/A';
+  const revDisplay = revenueGap != null ? revSign + '$' + Math.abs(Math.round(revenueGap)).toLocaleString() : 'N/A';
+
+  detail.innerHTML = `
+    <div class="hdr-detail-row">
+      <div class="hdr-stat">
+        <span class="hdr-label">Field</span>
+        <span class="hdr-value">${shortFieldId(field.field_id)} (${field.area_acres.toFixed(0)} ac)</span>
+      </div>
+      <div class="hdr-stat">
+        <span class="hdr-label">${yearLabel}</span>
+        <span class="hdr-value" style="color:${gapColor}">${gapDisplay}</span>
+      </div>
+      <div class="hdr-stat">
+        <span class="hdr-label">Revenue Gap</span>
+        <span class="hdr-value" style="color:${gapColor}">${revDisplay}</span>
+      </div>
+      <div class="hdr-stat">
+        <span class="hdr-label">Alert</span>
+        <span class="hdr-value" style="font-size:0.82rem">${field.alert.title || (gap < 0 ? 'Below Benchmark' : 'At or Above')}</span>
+      </div>
+      <div class="hdr-text">
+        <span class="hdr-message">${field.alert.message}</span>
+        <span class="hdr-rec">${field.alert.recommendation}</span>
+        <span class="hdr-see">See below for more details.</span>
+      </div>
+    </div>
+  `;
+  detail.classList.add('open');
+
+  // Zoom map to field
+  renderMap(getMapFields(), false);
+  if (geojsonLayer) {
+    geojsonLayer.eachLayer(layer => {
+      if (layer.feature && layer.feature.properties.field_id === fieldId) {
+        map.fitBounds(layer.getBounds(), { padding: [50, 50] });
+      }
+    });
+  }
+
+  // Show full detail panels (left column + right soil)
+  renderFieldDetail(field);
+  renderSoilData(field);
+}
+
+function renderAllNoDetail() {
+  renderChart(getBaseFilteredFields());
+  renderMap(getMapFields(), true);
+}
+
+// =============================================================================
+// LEAFLET MAP
+// =============================================================================
+function initMap() {
+  if (map) return;
+
+  map = L.map('field-map', {
+    attributionControl: true,
+    zoomControl: true,
+  });
+
+  // Satellite layer only (default)
+  satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri'
+  }).addTo(map);
+
+  // Compass rose (N/S/E/W)
+  const compass = L.control({position: 'topright'});
+  compass.onAdd = function() {
+    const div = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+    div.innerHTML = `
+      <div class="compass-rose">
+        <div class="arrow-n"></div>
+        <div class="center-dot"></div>
+        <div class="dir n">N</div>
+        <div class="dir s">S</div>
+        <div class="dir e">E</div>
+        <div class="dir w">W</div>
+      </div>
+    `;
+    return div;
+  };
+  compass.addTo(map);
+}
+
+function renderMap(fields, fitBounds = false) {
+  initMap();
+
+  if (geojsonLayer) {
+    map.removeLayer(geojsonLayer);
+    geojsonLayer = null;
+  }
+
+  if (!fields.length || !DASHBOARD_DATA.farm_geojson) {
+    return;
+  }
+
+  const visibleFieldIds = new Set(fields.map(f => f.field_id));
+  const filteredGeojson = {
+    type: "FeatureCollection",
+    features: DASHBOARD_DATA.farm_geojson.features.filter(f => visibleFieldIds.has(f.properties.field_id))
+  };
+
+  function getCropColor(dominant) {
+    const d = (dominant || '').toLowerCase();
+    if (d.startsWith('corn')) return '#f59e0b';
+    if (d.startsWith('soybean')) return '#16a34a';
+    if (d.includes('wheat')) return '#92400e';
+    return '#94a3b8';
+  }
+
+  function getCropName(fieldData) {
+    const ny = (fieldData.ndvi_years || []).find(y => y.year === mapYear);
+    return ny ? (ny.dominant_crop || ny.crop || 'Unknown') : 'Unknown';
+  }
+
+  function style(feature) {
+    const fieldData = DASHBOARD_DATA.fields.find(f => f.field_id === feature.properties.field_id);
+    const isSelected = selectedField === feature.properties.field_id;
+    let fillColor;
+    if (mapView === 'soil') {
+      const sc = fieldData ? (fieldData.composite_score || 0) : 0;
+      fillColor = sc >= 80 ? '#22c55e' : sc >= 60 ? '#eab308' : '#ef4444';
+    } else if (mapView === 'weather') {
+      const wv = fieldData ? getFieldWeather(fieldData, mapYear, weatherMetric) : null;
+      fillColor = wv != null ? weatherColor(weatherMetric, wv) : '#e5e7eb';
+    } else {
+      const crop = fieldData ? getCropName(fieldData) : 'Unknown';
+      fillColor = getCropColor(crop);
+    }
+    return {
+      fillColor: fillColor,
+      weight: isSelected ? 4 : 2,
+      opacity: 1,
+      color: isSelected ? '#000000' : '#ffffff',
+      dashArray: isSelected ? '' : '3',
+      fillOpacity: 0.65,
+    };
+  }
+
+  function onEachFeature(feature, layer) {
+    const fieldData = DASHBOARD_DATA.fields.find(f => f.field_id === feature.properties.field_id);
+    if (!fieldData) return;
+
+    if (mapView === 'weather') {
+      const m = WEATHER_METRICS[weatherMetric];
+      const wv = getFieldWeather(fieldData, mapYear, weatherMetric);
+      layer.bindPopup(`
+        <div class="field-popup">
+          <h4>Field ..${shortFieldId(fieldData.field_id)}</h4>
+          <p class="popup-label">${fieldData.area_acres.toFixed(0)} ac &middot; ${mapYear} Weather</p>
+          <hr>
+          <p><span class="popup-label">${m.label}:</span> <strong>${wv != null ? formatWeather(weatherMetric, wv) : 'N/A'}</strong></p>
+        </div>
+      `);
+    } else {
+      const yd = getFieldYearData(fieldData, chartYear);
+      const gap = yd ? yd.gap : null;
+      const revenueGap = gap != null ? gap * fieldData.area_acres * CORN_PRICE : null;
+      const gapSign = gap != null && gap >= 0 ? '+' : '';
+      const revSign = revenueGap != null && revenueGap >= 0 ? '+' : '';
+      const gapWord = gap != null && gap >= 0 ? 'above' : 'below';
+      const gapClass = gap != null && gap < 0 ? 'gap-negative' : 'gap-positive';
+      const revClass = revenueGap != null && revenueGap < 0 ? 'gap-negative' : 'gap-positive';
+      const yearLabel = `Corn ${chartYear}`;
+      const crop = getCropName(fieldData);
+      const gapDisplay = gap != null ? gapSign + gap.toFixed(1) + ' bu/ac ' + gapWord + ' county' : 'N/A';
+      const revDisplay = revenueGap != null ? revSign + '$' + Math.abs(Math.round(revenueGap)).toLocaleString() : 'N/A';
+
+      layer.bindPopup(`
+        <div class="field-popup">
+          <h4>Field ..${shortFieldId(fieldData.field_id)}</h4>
+          <p class="popup-label">${fieldData.area_acres.toFixed(0)} ac &middot; ${mapYear}: ${crop}</p>
+          <hr>
+          <p><span class="popup-label">${yearLabel} yield gap:</span> <span class="${gapClass}">${gapDisplay}</span></p>
+          <p><span class="popup-label">${yearLabel} revenue gap:</span> <span class="${revClass}">${revDisplay}</span></p>
+        </div>
+      `);
+    }
+
+    layer.on('click', function(e) {
+      L.DomEvent.stopPropagation(e);
+      if (selectedField === fieldData.field_id) {
+        backToAllFields();
+      } else {
+        selectField(fieldData.field_id);
+      }
+    });
+  }
+
+  geojsonLayer = L.geoJSON(filteredGeojson, {
+    style: style,
+    onEachFeature: onEachFeature,
+  }).addTo(map);
+
+  if (fitBounds && filteredGeojson.features.length > 0) {
+    map.fitBounds(geojsonLayer.getBounds(), { padding: [20, 20] });
+  }
+
+  labelLines.forEach(l => map.removeLayer(l));
+  labelLines = [];
+
+  filteredGeojson.features.forEach((feature, idx) => {
+    const fieldData = DASHBOARD_DATA.fields.find(f => f.field_id === feature.properties.field_id);
+    if (!fieldData) return;
+
+    const coords = feature.geometry.coordinates[0];
+    let sumLon = 0, sumLat = 0;
+    coords.forEach(c => { sumLon += c[0]; sumLat += c[1]; });
+    const centroid = [sumLat / coords.length, sumLon / coords.length];
+
+    const offsetLat = idx % 2 === 0 ? 0.0008 : -0.0005;
+    const offsetLon = 0.0010;
+    const labelPos = [centroid[0] + offsetLat, centroid[1] + offsetLon];
+
+    const line = L.polyline([centroid, labelPos], {
+      color: '#333', weight: 1, dashArray: '4,4', opacity: 0.8,
+    }).addTo(map);
+    labelLines.push(line);
+
+    const label = L.divIcon({
+      className: 'field-label',
+      html: shortFieldId(fieldData.field_id),
+      iconSize: [28, 14],
+      iconAnchor: [0, 7],
+    });
+    L.marker(labelPos, { icon: label, interactive: false }).addTo(map);
+  });
+
+  const legend = document.getElementById('map-legend');
+  if (mapView === 'soil') {
+    legend.innerHTML = `
+      <div style="font-size:0.78rem;font-weight:600;margin-bottom:4px;">Soil Composite Score</div>
+      <div class="legend-item"><div class="legend-color" style="background:#22c55e"></div>Strong (&ge;80)</div>
+      <div class="legend-item"><div class="legend-color" style="background:#eab308"></div>Moderate (60–79)</div>
+      <div class="legend-item"><div class="legend-color" style="background:#ef4444"></div>Weak (&lt;60)</div>
+      <div class="legend-item"><div class="legend-color" style="background:#ffffff;border:2px solid #000"></div>Selected Field</div>
+      <p style="font-size:0.68rem;color:var(--text-secondary);margin-top:6px;line-height:1.3;">
+        Composite of SSURGO-derived soil properties. Not a direct yield predictor.
+      </p>
+    `;
+  } else if (mapView === 'weather') {
+    const m = WEATHER_METRICS[weatherMetric];
+    legend.innerHTML = `
+      <div style="font-size:0.78rem;font-weight:600;margin-bottom:4px;">${m.label} (${mapYear})</div>
+      <div class="legend-gradient" style="background:linear-gradient(to right, ${m.gradient})"></div>
+      <div class="legend-labels"><span>${m.min} ${m.unit}</span><span>${m.max} ${m.unit}</span></div>
+      <div class="legend-item"><div class="legend-color" style="background:#ffffff;border:2px solid #000"></div>Selected Field</div>
+      <p style="font-size:0.68rem;color:var(--text-secondary);margin-top:6px;line-height:1.3;">
+        NASA POWER reanalysis at farm center. Click a field for weather details.
+      </p>
+    `;
+  } else {
+    legend.innerHTML = `
+      <div style="font-size:0.78rem;font-weight:600;margin-bottom:4px;">Dominant Crop (${mapYear})</div>
+      <div class="legend-item"><div class="legend-color" style="background:#f59e0b"></div>Corn</div>
+      <div class="legend-item"><div class="legend-color" style="background:#16a34a"></div>Soybeans</div>
+      <div class="legend-item"><div class="legend-color" style="background:#92400e"></div>Winter Wheat</div>
+      <div class="legend-item"><div class="legend-color" style="background:#94a3b8"></div>Other / Mixed</div>
+      <div class="legend-item"><div class="legend-color" style="background:#ffffff;border:2px solid #000"></div>Selected Field</div>
+      <p style="font-size:0.68rem;color:var(--text-secondary);margin-top:6px;line-height:1.3;">
+        Click a field to view corn yield analysis and rotation history.
+      </p>
+    `;
+  }
+
+  renderWeatherPanel();
+}
+
+// =============================================================================
+// FIELD ALERT CARDS (left column)
+// =============================================================================
+function renderAlertCards(fields) {
+  const container = document.getElementById('alert-column');
+  if (!fields.length) { container.innerHTML = '<p style="color:var(--text-secondary);font-size:0.85rem;">No fields match current filters.</p>'; return; }
+
+  const order = { critical: 0, warning: 1, healthy: 2, 'no-data': 3 };
+  const sorted = [...fields].sort((a, b) => order[a.alert.level] - order[b.alert.level]);
+
+  container.innerHTML = sorted.map(f => {
+    const selected = selectedField === f.field_id ? ' selected' : '';
+    const yd = getFieldYearData(f, chartYear);
+    return `
+      <div class="field-card ${f.alert.level}${selected}" onclick="selectField('${f.field_id}')">
+        <div class="card-top">
+          <span class="card-field-id">${f.alert.icon} ...${shortFieldId(f.field_id)}</span>
+          <span class="card-alert-title">${f.alert.title}</span>
+        </div>
+        <div class="card-bottom">
+          <span class="card-soil-score">Soil: ${f.soil_health_score}/100</span>
+          ${yd ? `<span class="card-yield-gap ${yd.gap < 0 ? 'negative' : 'positive'}">Corn ${chartYear} ${yd.gap > 0 ? '+' : ''}${yd.gap.toFixed(1)} bu/ac</span>` : `<span class="card-yield-gap no-data">No corn data ${chartYear}</span>`}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// =============================================================================
+// OBSERVABLE PLOT CHARTS
+// =============================================================================
+const CORN_PRICE = 4.50;
+
+function setMapYear(year) {
+  mapYear = year;
+  document.querySelectorAll('#year-slider-bar button').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.year) === year);
+  });
+  renderMap(getMapFields(), selectedField ? false : true);
+}
+
+function setMapView(view) {
+  mapView = view;
+  document.querySelectorAll('#map-view-bar button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === view);
+  });
+  document.getElementById('year-slider-bar').style.display = view === 'crop' || view === 'weather' ? 'flex' : 'none';
+  document.getElementById('weather-metric-bar').style.display = view === 'weather' ? 'flex' : 'none';
+  const soilPanel = document.getElementById('soil-data-panel');
+  if (soilPanel && view !== 'weather' && selectedField) {
+    soilPanel.style.display = 'block';
+  }
+  renderMap(getMapFields(), selectedField ? false : true);
+}
+
+function setWeatherMetric(metric) {
+  weatherMetric = metric;
+  document.querySelectorAll('#weather-metric-bar button').forEach(b => {
+    b.classList.toggle('active', b.dataset.metric === metric);
+  });
+  renderMap(getMapFields(), selectedField ? false : true);
+}
+
+function setChart(type) {
+  currentChart = type;
+  document.querySelectorAll('#chart-toggle-bar button').forEach(b => {
+    b.classList.toggle('active', b.dataset.chart === type);
+  });
+  renderChart(getBaseFilteredFields());
+}
+
+function setChartYear(year) {
+  chartYear = year;
+  document.querySelectorAll('#chart-year-bar button').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.year) === year);
+  });
+  renderChart(getBaseFilteredFields());
+  renderHeaderFieldCards();
+  const headerDetail = document.getElementById('header-field-detail');
+  if (selectedField && headerDetail.classList.contains('open')) {
+    selectFieldFromHeader(selectedField);
+  } else if (selectedField) {
+    const field = getFilteredData().find(f => f.field_id === selectedField);
+    if (field) {
+      renderFieldDetail(field);
+      renderSoilData(field);
+    }
+  }
+}
+
+function renderChart(fields) {
+  var year = chartYear;
+  var container = document.getElementById('chart-container');
+  var chartWidth = container.clientWidth || 640;
+
+  var allData = fields.map(function(f) {
+    var yr = (f.ndvi_years || []).find(function(y) { return y.year === year; });
+    if (yr && yr.crop === 'Corn' && yr.estimated_yield != null && yr.county_yield != null) {
+      return {
+        field_id: f.field_id,
+        label: shortFieldId(f.field_id),
+        yield: yr.estimated_yield,
+        county: yr.county_yield,
+        gap: yr.estimated_yield - yr.county_yield,
+        acres: f.area_acres,
+        na: false,
+        partial: false,
+      };
+    }
+    if (yr && yr.corn_estimated_yield != null && yr.corn_county_yield != null && yr.corn_acres > 0) {
+      return {
+        field_id: f.field_id,
+        label: shortFieldId(f.field_id),
+        yield: yr.corn_estimated_yield,
+        county: yr.corn_county_yield,
+        gap: yr.corn_estimated_yield - yr.corn_county_yield,
+        acres: f.area_acres,
+        na: false,
+        partial: true,
+      };
+    }
+    return {
+      field_id: f.field_id,
+      label: shortFieldId(f.field_id),
+      yield: 0,
+      county: null,
+      gap: 0,
+      acres: f.area_acres,
+      na: true,
+    };
+  });
+
+  var hasData = allData.filter(function(d) { return !d.na; }).sort(function(a, b) { return a.gap - b.gap; });
+  var noData = allData.filter(function(d) { return d.na; });
+  var domainLabels = hasData.map(function(d) { return d.label; }).concat(noData.map(function(d) { return d.label; }));
+
+  var medianCounty = null;
+  if (hasData.length > 0) {
+    var countyVals = hasData.map(function(d) { return d.county; }).sort(function(a, b) { return a - b; });
+    medianCounty = countyVals[Math.floor(countyVals.length / 2)];
+  }
+
+  var domainMax = 240;
+
+  if (currentChart === 'yield') {
+    if (!hasData.length) {
+      container.innerHTML = '<p style="color:var(--text-secondary);font-size:0.85rem;padding:8px;">No corn yield data for ' + year + '.</p>';
+      return;
+    }
+
+    var marks = [];
+    var fullCrop = hasData.filter(function(d) { return !d.partial; });
+    var partialCrop = hasData.filter(function(d) { return d.partial; });
+
+    if (fullCrop.length) {
+      marks.push(Plot.barY(fullCrop, {
+        x: 'label', y: 'yield',
+        fill: function(d) { return d.gap >= 0 ? '#16a34a' : '#dc2626'; },
+        fillOpacity: 0.85,
+        tip: true,
+      }));
+    }
+
+    if (partialCrop.length) {
+      marks.push(Plot.barY(partialCrop, {
+        x: 'label', y: 'yield',
+        fill: function(d) { return d.gap >= 0 ? '#16a34a' : '#dc2626'; },
+        fillOpacity: 0.85,
+        stroke: '#92400e',
+        strokeWidth: 1.5,
+        strokeDasharray: '4 2',
+        tip: true,
+      }));
+    }
+
+    if (noData.length) {
+      marks.push(Plot.barY(noData, {
+        x: 'label', y: 5,
+        fill: '#d1d5db', fillOpacity: 0.5,
+      }));
+      marks.push(Plot.text(noData, {
+        x: 'label', y: 5,
+        text: 'N/A', fill: '#9ca3af',
+        fontSize: 10, textAnchor: 'middle', dy: 3,
+      }));
+    }
+
+    if (medianCounty != null) {
+      marks.push(Plot.ruleY([medianCounty], {
+        stroke: '#000', strokeWidth: 2.5,
+      }));
+    }
+
+    var svg = Plot.plot({
+      marks: marks,
+      x: { label: 'Field', domain: domainLabels },
+      y: { label: null, grid: true, domain: [0, domainMax], ticks: d3.range(0, domainMax + 1, 30) },
+      width: chartWidth,
+      height: 450,
+      style: { fontSize: '12px', fontFamily: '-apple-system, sans-serif', background: 'transparent' },
+    });
+
+    container.innerHTML = '';
+    container.appendChild(svg);
+
+    var yLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    yLabel.setAttribute('x', '11');
+    yLabel.setAttribute('y', '220');
+    yLabel.setAttribute('transform', 'rotate(-90, 11, 220)');
+    yLabel.setAttribute('text-anchor', 'middle');
+    yLabel.setAttribute('fill', '#555');
+    yLabel.setAttribute('font-size', '11');
+    yLabel.setAttribute('font-family', '-apple-system, sans-serif');
+    yLabel.textContent = 'Estimated Yield (bu/ac)';
+    svg.appendChild(yLabel);
+
+    var legend = document.createElement('div');
+    legend.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:0.78rem;color:var(--text-secondary);margin-top:6px;';
+    var legendParts = [];
+    if (medianCounty != null) {
+      legendParts.push('<span><span style="display:inline-block;width:24px;height:3px;background:#000;vertical-align:middle;margin-right:6px;"></span>County Average: ' + medianCounty.toFixed(1) + ' bu/ac</span>');
+    }
+    legendParts.push('<span><span class="legend-dot" style="background:#dc2626"></span>Below Benchmark</span>');
+    legendParts.push('<span><span class="legend-dot" style="background:#16a34a"></span>At or Above Benchmark</span>');
+    if (noData.length) {
+      legendParts.push('<span><span style="display:inline-block;width:16px;height:3px;background:#d1d5db;vertical-align:middle;margin-right:6px;"></span>No Corn Data</span>');
+    }
+    if (partialCrop.length) {
+      legendParts.push('<span><span style="display:inline-block;width:16px;height:1.5px;border-top:1.5px dashed #92400e;vertical-align:middle;margin-right:6px;"></span>Partial Corn Coverage (dashed)</span>');
+    }
+    legend.innerHTML = legendParts.join('');
+    container.appendChild(legend);
+
+    var allBars = hasData.concat(noData);
+    svg.querySelectorAll('[aria-label="bar"]').forEach(function(rect, i) {
+      if (i < allBars.length && !allBars[i].na) {
+        rect.style.cursor = 'pointer';
+        rect.addEventListener('click', function() { selectField(allBars[i].field_id); });
+      }
+    });
+  } else {
+    var finData = hasData.map(function(f) {
+      return {
+        field_id: f.field_id,
+        label: '..' + shortFieldId(f.field_id),
+        revenue: f.gap * f.acres * CORN_PRICE,
+        acres: f.acres,
+      };
+    });
+
+    if (!finData.length) {
+      container.innerHTML = '<p style="color:var(--text-secondary);font-size:0.85rem;padding:8px;">No financial data for ' + year + '.</p>';
+      return;
+    }
+
+    var totalLoss = finData.reduce(function(s, d) { return s + Math.min(0, d.revenue); }, 0);
+    var maxRev = Math.max(1, ...finData.map(function(d) { return Math.abs(d.revenue); }));
+    var pad = maxRev * 0.12;
+    var absMax = maxRev + pad;
+
+    var svg = Plot.plot({
+      marks: [
+        Plot.ruleX([0], { stroke: '#000', strokeWidth: 2 }),
+        Plot.text(finData, {
+          x: -absMax, y: 'label',
+          text: function(d) { return d.label; },
+          textAnchor: 'start', dx: -12,
+          fill: '#334155', fontSize: 11,
+        }),
+        Plot.barX(finData, {
+          x: 'revenue', y: 'label',
+          fill: function(d) { return d.revenue >= 0 ? '#16a34a' : '#dc2626'; },
+          fillOpacity: 0.85,
+          tip: true,
+        }),
+      ],
+      x: { label: 'Revenue Gap ($)', grid: true, domain: [-absMax, absMax] },
+      y: { ticks: [] },
+      marginLeft: 100,
+      width: chartWidth,
+      height: Math.max(220, finData.length * 32 + 30),
+      style: { fontSize: '12px', fontFamily: '-apple-system, sans-serif', background: 'transparent' },
+    });
+
+    var totalDiv = document.createElement('div');
+    var lossAmt = Math.abs(totalLoss);
+    totalDiv.style.cssText = 'font-size:0.85rem;font-weight:700;padding:4px 0;color:' + (totalLoss < 0 ? '#dc2626' : '#16a34a') + ';';
+    totalDiv.textContent = lossAmt > 0
+      ? 'Total loss from underperforming fields: $' + lossAmt.toLocaleString(undefined, {maximumFractionDigits: 0})
+      : 'No underperforming fields this year';
+
+    container.innerHTML = '';
+    container.appendChild(svg);
+    container.appendChild(totalDiv);
+
+    svg.querySelectorAll('[aria-label="bar"]').forEach(function(rect, i) {
+      if (i < finData.length) {
+        rect.style.cursor = 'pointer';
+        rect.addEventListener('click', function() { selectField(finData[i].field_id); });
+      }
+    });
+  }
+}
+
+function selectField(fieldId) {
+  selectedField = fieldId;
+  const field = DASHBOARD_DATA.fields.find(f => f.field_id === fieldId);
+  if (!field) return;
+
+  // Sync header card active state
+  document.querySelectorAll('.header-field-card').forEach(c => {
+    c.classList.toggle('active', c.dataset.fid === fieldId);
+  });
+  // Close header detail panel (full detail shown in left column instead)
+  document.getElementById('header-field-detail').classList.remove('open');
+
+  renderFieldDetail(field);
+  renderSoilData(field);
+  renderMap(getMapFields(), false);
+  // Zoom to selected field after overlay is in place
+  if (geojsonLayer) {
+    geojsonLayer.eachLayer(layer => {
+      if (layer.feature && layer.feature.properties.field_id === fieldId) {
+        map.fitBounds(layer.getBounds(), { padding: [50, 50] });
+      }
+    });
+  }
+}
+
+function backToAllFields() {
+  selectedField = null;
+  // Close header detail panel and clear card active state
+  document.getElementById('header-field-detail').classList.remove('open');
+  document.querySelectorAll('.header-field-card').forEach(c => c.classList.remove('active'));
+  renderAll();
+}
+
+// =============================================================================
+// GAP NARRATIVE — connects soil profile to yield gap
+// =============================================================================
+function buildGapNarrative(field) {
+  const yd = getFieldYearData(field, chartYear);
+  const isGap = yd ? yd.gap < 0 : false;
+  const factors = [];
+
+  if (isGap) {
+    if (field.soil_health_score < 60) {
+      if ((field.avg_om_pct || 0) < 2) {
+        factors.push({ factor: 'Low Organic Matter', detail: `${field.avg_om_pct}% OM — below 2% threshold for optimal soil structure and water retention.` });
+      }
+      const ph = field.avg_ph || 7;
+      if (ph < 6.0) {
+        factors.push({ factor: 'Acidic pH', detail: `pH ${ph} — below optimal range (6.0–7.0). Limits nutrient availability, especially P and micronutrients.` });
+      } else if (ph > 7.5) {
+        factors.push({ factor: 'Alkaline pH', detail: `pH ${ph} — above optimal range. May reduce P, Fe, Zn availability.` });
+      }
+    }
+    const poorDrainage = ['Poorly drained', 'Very poorly drained', 'Somewhat poorly drained'];
+    if (poorDrainage.includes(field.drainage_class)) {
+      factors.push({ factor: 'Drainage Limitation', detail: `${field.drainage_class} — excess moisture stress in wet periods, delays field access.` });
+    }
+    if ((field.ndvi_performance || 50) < 50) {
+      factors.push({ factor: 'Below-Average Crop Vigor', detail: `NDVI performance ${field.ndvi_performance.toFixed(0)}/100 — canopy development below farm median.` });
+    }
+    if (!factors.length) {
+      factors.push({ factor: 'Yield below county benchmark', detail: `${Math.abs(yd.gap).toFixed(1)} bu/ac gap — may be weather-related or management-driven.` });
+    }
+  } else {
+    if ((field.soil_health_score || 50) >= 75) {
+      factors.push({ factor: 'Strong Soil Health', detail: `Score ${field.soil_health_score}/100 — good OM, pH, and nutrient profile.` });
+    }
+    if (field.drainage_class && !['Poorly drained', 'Very poorly drained'].includes(field.drainage_class)) {
+      factors.push({ factor: 'Favorable Drainage', detail: `${field.drainage_class} — adequate aeration for root development.` });
+    }
+    if ((field.ndvi_performance || 50) >= 75) {
+      factors.push({ factor: 'Strong Crop Vigor', detail: `NDVI performance ${field.ndvi_performance.toFixed(0)}/100 — canopy at or above farm median.` });
+    }
+    if (!factors.length && yd) {
+      factors.push({ factor: 'At or above county benchmark', detail: `Yield ${yd.yield} bu/ac vs county ${yd.county} bu/ac.` });
+    }
+  }
+  return { isGap, factors };
+}
+
+// =============================================================================
+// FIELD DETAIL PANEL (replaces card stack when field selected)
+// =============================================================================
+function renderFieldDetail(field) {
+  const container = document.getElementById('alert-column');
+  if (!field) { container.innerHTML = ''; return; }
+
+  const yd = getFieldYearData(field, chartYear);
+  const gapColor = yd ? (yd.gap < 0 ? 'var(--critical)' : 'var(--healthy)') : 'var(--text-secondary)';
+  const gapSign = yd && yd.gap > 0 ? '+' : '';
+
+  const narrative = buildGapNarrative(field);
+  const narrativeTitle = narrative.isGap ? 'Why This Gap?' : "What's Working?";
+  const narrativeBorder = narrative.isGap ? 'var(--critical)' : 'var(--healthy)';
+  const narrativeIcon = narrative.isGap ? '▸' : '✓';
+  const narrativeHtml = narrative.factors.length > 0 ? `
+    <div class="detail-section" style="border-left-color:${narrativeBorder};">
+      <h4>${narrativeTitle}</h4>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        ${narrative.factors.map(f => `
+          <div style="display:flex;gap:8px;align-items:flex-start;font-size:0.82rem;">
+            <span style="color:${narrativeBorder};font-weight:700;flex-shrink:0;">${narrativeIcon}</span>
+            <div><strong>${f.factor}</strong><br><span style="color:var(--text-secondary);font-size:0.75rem;">${f.detail}</span></div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  var hasPartialCorn = (field.ndvi_years || []).some(function(ny) {
+    var dc = ny.dominant_crop || ny.crop || 'Unknown';
+    return ny.corn_acres > 0 && ny.corn_estimated_yield != null && dc !== 'Corn';
+  });
+
+  // Climate context for the selected chartYear
+  const cny = (field.ndvi_years || []).find(y => y.year === chartYear);
+  let climateHtml = '';
+  if (cny) {
+    const gsP = cny.growing_season_precip_in;
+    const mT = cny.max_temp_f;
+    const gdd = cny.season_gdd;
+    const hDays = cny.heat_stress_days;
+    const climateRow = (label, value, status, cls) => `
+      <tr>
+        <td><strong>${label}</strong></td>
+        <td>${value}</td>
+        <td class="${cls}">${status}</td>
+      </tr>`;
+
+    const precipStatus = gsP != null && gsP < 20 ? { text: 'Drought risk', cls: 'gap-negative' }
+      : gsP != null && gsP > 30 ? { text: 'Excessive moisture', cls: 'gap-negative' }
+      : { text: 'Normal', cls: 'gap-positive' };
+    const tempStatus = mT != null && mT > 95 ? { text: 'Heat stress', cls: 'gap-negative' } : { text: 'Normal', cls: 'gap-positive' };
+    const heatStatus = hDays != null && hDays > 3 ? { text: 'Heat stress', cls: 'gap-negative' } : { text: 'Normal', cls: 'gap-positive' };
+
+    climateHtml = `
+      <div class="detail-section">
+        <h4>Climate Context — Corn ${chartYear}</h4>
+        <table class="year-table">
+          <thead>
+            <tr><th>Metric</th><th>Value</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            ${climateRow('Growing Season Precip', gsP != null ? gsP.toFixed(1) + ' in' : 'N/A', precipStatus.text, precipStatus.cls)}
+            ${climateRow('Max Temp', mT != null ? mT.toFixed(0) + '°F' : 'N/A', tempStatus.text, tempStatus.cls)}
+            ${climateRow('Season GDD', gdd != null ? gdd.toFixed(0) + ' GDD' : 'N/A', 'Normal', 'gap-positive')}
+            ${climateRow('Heat Stress Days', hDays != null ? hDays.toFixed(0) : 'N/A', heatStatus.text, heatStatus.cls)}
+          </tbody>
+        </table>
+        <p style="font-size:0.7rem;color:var(--text-secondary);margin-top:4px;">Source: NASA POWER. Weather is uniform across farm fields for each year. GDD = Growing Degree Days, base 50°F, cap 86°F.</p>
+      </div>
+    `;
+  }
+
+  container.innerHTML = `
+    <div class="detail-panel">
+      <button class="detail-back-btn" onclick="backToAllFields()">&larr; Back to all fields</button>
+
+      <!-- Year-by-year crop & yield table -->
+      <div class="detail-section">
+        <h4>Crop Rotation History (CDL)</h4>
+        <table class="year-table">
+          <thead>
+            <tr>
+              <th>Year</th>
+              <th>Dominant Crop</th>
+              <th>Corn Acres</th>
+              <th>Total Acres</th>
+              <th>% Corn</th>
+              <th>Est. Yield</th>
+              <th>County</th>
+              <th>Gap (bu/ac)</th>
+              <th>Rev. Gap</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(() => {
+              const years = [...field.ndvi_years].sort((a, b) => b.year - a.year);
+              return years.map(ny => {
+                const dc = ny.dominant_crop || ny.crop || 'Unknown';
+                const dcClass = (dc || '').toLowerCase().replace(/[^a-z]/g, '');
+                const cropClass = dcClass.startsWith('corn') ? 'crop-corn' : dcClass.startsWith('soybean') ? 'crop-soybeans' : dcClass.includes('wheat') ? 'crop-wheat' : 'crop-other';
+                const useCorn = ny.corn_acres > 0 && ny.corn_estimated_yield != null;
+                const est = useCorn ? ny.corn_estimated_yield : ny.estimated_yield;
+                const county = useCorn ? ny.corn_county_yield : ny.county_yield;
+                const gap = est != null && county != null ? (est - county).toFixed(1) : 'N/A';
+                const gapClass = gap !== 'N/A' ? (parseFloat(gap) >= 0 ? 'gap-positive' : 'gap-negative') : '';
+                const rev = useCorn ? (ny.corn_revenue_gap != null ? (ny.corn_revenue_gap >= 0 ? '+' : '') + '$' + Math.abs(Math.round(ny.corn_revenue_gap)).toLocaleString() : 'N/A')
+                                     : (ny.revenue_gap != null ? (ny.revenue_gap >= 0 ? '+' : '') + '$' + Math.abs(Math.round(ny.revenue_gap)).toLocaleString() : 'N/A');
+                return `<tr>
+                  <td><strong>${ny.year}</strong></td>
+                  <td><span class="crop-badge ${cropClass}">${dc}</span>${useCorn && dc !== 'Corn' ? ' <span style="font-size:0.6rem;color:#92400e;">(partial corn)</span>' : ''}</td>
+                  <td>${ny.corn_acres != null ? ny.corn_acres.toFixed(0) + ' ac' : '—'}</td>
+                  <td>${field.area_acres.toFixed(0)} ac</td>
+                  <td>${ny.corn_acres != null ? ((ny.corn_acres / field.area_acres) * 100).toFixed(1) + '%' : '—'}</td>
+                  <td>${est != null ? est.toFixed(1) + ' bu' : 'N/A'}</td>
+                  <td>${county != null ? county.toFixed(1) + ' bu' : 'N/A'}</td>
+                  <td class="${gapClass}">${gap !== 'N/A' ? (parseFloat(gap) >= 0 ? '+' : '') + gap + ' bu' : 'N/A'}</td>
+                  <td class="${gapClass}">${rev}</td>
+                </tr>`;
+              }).join('');
+            })()}
+          </tbody>
+        </table>
+        <p style="font-size:0.7rem;color:var(--text-secondary);margin-top:4px;">Corn acres estimated from USDA CDL (30m pixels). N/A = no county benchmark available for that crop-year.</p>
+        ${hasPartialCorn ? '<p style="font-size:0.7rem;color:#92400e;margin-top:2px;">Note: Yield estimates for partial corn coverage (non-dominant corn acres) use the field\'s corn-peak NDVI but may have limited accuracy due to smaller corn acreage and mixed-crop signal.</p>' : ''}
+      </div>
+
+      ${climateHtml}
+
+      ${narrativeHtml}
+    </div>
+  `;
+}
+
+// =============================================================================
+// WEATHER DATA PANEL (below map, shown in weather view)
+// =============================================================================
+function renderWeatherPanel() {
+  const panel = document.getElementById('weather-data-panel');
+  const soilPanel = document.getElementById('soil-data-panel');
+  if (mapView !== 'weather') {
+    panel.style.display = 'none';
+    if (soilPanel) soilPanel.style.display = selectedField ? 'block' : 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  if (soilPanel) soilPanel.style.display = 'none';
+
+  const firstField = DASHBOARD_DATA.fields[0];
+  const ny = firstField ? (firstField.ndvi_years || []).find(y => y.year === mapYear) : null;
+  if (!ny) {
+    panel.innerHTML = `
+      <div class="soil-panel">
+        <h3>Weather — ${mapYear}</h3>
+        <p style="color:var(--text-secondary);font-size:0.8rem;">No weather data available for ${mapYear}.</p>
+      </div>`;
+    return;
+  }
+
+  const gsPrecip = ny.growing_season_precip_in;
+  const maxTemp = ny.max_temp_f;
+  const heatDays = ny.heat_stress_days;
+  const gdd = ny.season_gdd;
+
+  const alerts = [];
+  if (gsPrecip != null && gsPrecip < 20) {
+    alerts.push({ icon: '⚠️', title: 'Drought Risk', detail: `Growing season precipitation of ${gsPrecip.toFixed(1)} in is below the 20 in threshold. Drought stress can reduce pollination and grain fill, especially on low-AWS soils.` });
+  }
+  if (maxTemp != null && maxTemp > 95) {
+    alerts.push({ icon: '🌡️', title: 'Heat Stress', detail: `Max temperature reached ${maxTemp.toFixed(0)}°F, exceeding the 95°F threshold. Heat during flowering can reduce kernel set.` });
+  }
+  if (heatDays != null && heatDays > 3) {
+    alerts.push({ icon: '🌡️', title: 'Heat Stress', detail: `${heatDays} days exceeded heat-stress thresholds — sustained high temperatures increase yield risk.` });
+  }
+  if (gsPrecip != null && gsPrecip > 30) {
+    alerts.push({ icon: '🌧️', title: 'Excessive Moisture', detail: `Growing season precipitation of ${gsPrecip.toFixed(1)} in exceeds 30 in. Poorly drained fields may face waterlogging and delayed access.` });
+  }
+
+  const alertHtml = alerts.length ? `
+    <h4 style="margin:10px 0 6px;font-size:0.85rem;">Extreme Weather Alerts (${mapYear})</h4>
+    ${alerts.map(a => `
+      <div class="soil-impact-box">
+        <h4>${a.icon} ${a.title}</h4>
+        <div style="color:var(--text-secondary);font-size:0.78rem;">${a.detail}</div>
+        <span class="rec critical">Monitor affected fields and adjust management accordingly.</span>
+      </div>
+    `).join('')}
+  ` : `
+    <p style="font-size:0.8rem;color:var(--text-secondary);margin-top:8px;">${mapYear} weather was within normal ranges for corn production.</p>
+  `;
+
+  panel.innerHTML = `
+    <div class="soil-panel">
+      <h3>Weather — ${mapYear}</h3>
+      <div class="soil-metrics-grid">
+        <div class="metric"><span class="mlabel">Growing Season Precip</span><span class="mvalue">${gsPrecip != null ? gsPrecip.toFixed(1) + ' in' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Max Temp</span><span class="mvalue">${maxTemp != null ? maxTemp.toFixed(0) + '°F' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Season GDD</span><span class="mvalue">${gdd != null ? gdd.toFixed(0) + ' GDD' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Heat Stress Days</span><span class="mvalue">${heatDays != null ? heatDays.toFixed(0) : '—'}</span></div>
+      </div>
+      ${alertHtml}
+      <p style="font-size:0.68rem;color:var(--text-secondary);margin-top:8px;">Source: NASA POWER hourly meteorological reanalysis. GDD = Growing Degree Days, base 50°F, cap 86°F. Growing season = DOY 90–320. Weather is uniform across farm fields for each year.</p>
+    </div>
+  `;
+}
+
+// =============================================================================
+// SOIL DATA PANEL (right column, below map)
+// =============================================================================
+function renderSoilData(field) {
+  const container = document.getElementById('soil-data-panel');
+  if (!field) { container.innerHTML = ''; return; }
+
+  const score = field.soil_health_score || 0;
+  const cls = score >= 80 ? 'strong' : score >= 60 ? 'moderate' : 'weak';
+  const scoreColor = score >= 80 ? '#16a34a' : score >= 60 ? '#eab308' : '#dc2626';
+  const ydSoil = getFieldYearData(field, chartYear);
+  const isGap = ydSoil ? ydSoil.gap < 0 : false;
+
+  // Build "how this affects yield" section
+  let impactLines = [];
+  let recClass = isGap ? 'critical' : 'healthy';
+  let recText = isGap ? 'These soil factors may be limiting yield in this field.' : 'Soil conditions are favorable for current yield levels.';
+
+  if (isGap) {
+    if ((field.avg_om_pct || 0) < 3) {
+      impactLines.push({ factor: 'Low Organic Matter', detail: `${field.avg_om_pct}% OM — below 3% threshold. Reduces water holding capacity and nutrient mineralization.`, rec: 'Incorporate cover crops and organic amendments to build OM toward 3%+.', impact: 'May reduce yield 3-8 bu/ac' });
+    }
+    if ((field.avg_ph || 7) < 6.0) {
+      impactLines.push({ factor: 'Acidic pH', detail: `pH ${field.avg_ph} — below optimal range (6.0-7.0). Limits P and micronutrient availability.`, rec: 'Apply lime to raise pH to 6.0-7.0 range.', impact: 'May reduce yield 2-5 bu/ac' });
+    } else if ((field.avg_ph || 7) > 7.5) {
+      impactLines.push({ factor: 'Alkaline pH', detail: `pH ${field.avg_ph} — above optimal range. May reduce Fe, Zn availability.`, rec: 'Consider acidifying amendments or band-applied micronutrients.', impact: 'May reduce yield 2-5 bu/ac' });
+    }
+    if (['Poorly drained', 'Very poorly drained', 'Somewhat poorly drained'].includes(field.drainage_class || '')) {
+      impactLines.push({ factor: 'Drainage Limitation', detail: `${field.drainage_class} — excess moisture stress in wet periods, delays field access.`, rec: 'Consider tile drainage or surface water management.', impact: 'May reduce yield 5-15 bu/ac in wet years' });
+    }
+    if ((field.avg_cec || 15) < 12) {
+      impactLines.push({ factor: 'Low CEC', detail: `${field.avg_cec} meq/100g — below 12. Limits nutrient retention capacity.`, rec: 'Increase OM and consider split fertilizer applications.', impact: 'May reduce nutrient use efficiency' });
+    }
+    if ((field.total_aws_inches || 6) < 3) {
+      impactLines.push({ factor: 'Low Water Storage', detail: `${field.total_aws_inches}" AWS — below 3" threshold. Drought risk in dry periods.`, rec: 'Build OM to improve water holding capacity.', impact: 'May reduce yield 5-10 bu/ac in dry years' });
+    }
+    if (!impactLines.length) {
+      impactLines.push({ factor: 'No soil factor identified', detail: 'Yield gap may be weather-related or management-driven rather than soil-limited.', rec: 'Review planting date, hybrid selection, and pest management records.', impact: 'Unknown — requires further investigation' });
+    }
+  } else {
+    if ((field.avg_om_pct || 0) >= 3) {
+      impactLines.push({ factor: 'Good Organic Matter', detail: `${field.avg_om_pct}% OM — at or above 3% target. Supports water holding and nutrient cycling.`, rec: 'Maintain with regular cover crop and reduced tillage.', impact: 'Positive contribution to yield stability' });
+    }
+    if ((field.avg_ph || 7) >= 6.0 && (field.avg_ph || 7) <= 7.0) {
+      impactLines.push({ factor: 'Optimal pH', detail: `pH ${field.avg_ph} — in the ideal 6.0-7.0 range for nutrient availability.`, rec: 'Continue routine soil testing every 2-3 years.', impact: 'No limitation from pH' });
+    }
+    if (!['Poorly drained', 'Very poorly drained', 'Somewhat poorly drained'].includes(field.drainage_class || '')) {
+      impactLines.push({ factor: 'Adequate Drainage', detail: `${field.drainage_class} — good water management profile.`, rec: 'Maintain existing drainage infrastructure.', impact: 'No limitation from drainage' });
+    }
+    if (!impactLines.length) {
+      impactLines.push({ factor: 'Soil conditions favorable', detail: 'All measured soil metrics are at or above target thresholds.', rec: 'Continue current management practices.', impact: 'No soil-related yield limitation expected' });
+    }
+  }
+
+  container.innerHTML = `
+    <div class="soil-panel">
+      <h3>Soil Data — ${shortFieldId(field.field_id)}</h3>
+      <div class="soil-score-box">
+        <span class="score-big ${cls}">${score}</span>
+        <div class="score-details">
+          <span><span class="label">Drainage:</span> ${field.drainage_points || 0}/25</span>
+          <span><span class="label">OM:</span> ${field.om_points || 0}/25</span>
+          <span><span class="label">AWS:</span> ${field.aws_points || 0}/25</span>
+          <span><span class="label">pH:</span> ${field.ph_points || 0}/25</span>
+        </div>
+      </div>
+      <div class="soil-metrics-grid">
+        <div class="metric"><span class="mlabel">Dominant Soil</span><span class="mvalue">${field.dominant_soil || '—'}</span></div>
+        <div class="metric"><span class="mlabel">Drainage Class</span><span class="mvalue">${field.drainage_class || '—'}</span></div>
+        <div class="metric"><span class="mlabel">Organic Matter</span><span class="mvalue">${field.avg_om_pct != null ? field.avg_om_pct.toFixed(1) + '%' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Available Water (AWS)</span><span class="mvalue">${field.total_aws_inches != null ? field.total_aws_inches.toFixed(1) + '"' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">pH</span><span class="mvalue">${field.avg_ph != null ? field.avg_ph.toFixed(1) : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Clay</span><span class="mvalue">${field.avg_clay_pct != null ? field.avg_clay_pct.toFixed(0) + '%' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Sand</span><span class="mvalue">${field.avg_sand_pct != null ? field.avg_sand_pct.toFixed(0) + '%' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">CEC</span><span class="mvalue">${field.avg_cec != null ? field.avg_cec.toFixed(1) + ' meq/100g' : '—'}</span></div>
+        <div class="metric"><span class="mlabel">Erosion Risk</span><span class="mvalue">${field.erosion_risk || '—'}</span></div>
+        <div class="metric"><span class="mlabel">NDVI Performance</span><span class="mvalue">${field.ndvi_performance != null ? field.ndvi_performance.toFixed(0) + '/100' : '—'}</span></div>
+      </div>
+      ${impactLines.map(il => `
+        <div class="soil-impact-box">
+          <h4>${il.factor}</h4>
+          <div style="color:var(--text-secondary);">${il.detail}</div>
+          <div style="margin-top:2px;"><strong>Yield impact:</strong> ${il.impact}</div>
+          <span class="rec ${recClass}">${il.rec}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+// =============================================================================
+// MASTER RENDER
+// =============================================================================
+function renderAll() {
+  const fields = getFilteredData();
+  const mapFields = getMapFields();
+  renderChart(getBaseFilteredFields());
+  if (selectedField) {
+    const field = fields.find(f => f.field_id === selectedField);
+    renderFieldDetail(field || null);
+    renderSoilData(field || null);
+  } else {
+    const container = document.getElementById('alert-column');
+    container.innerHTML = '';
+    renderSoilData(null);
+  }
+  renderMap(mapFields, true);
+
+  if (selectedField && !fields.find(f => f.field_id === selectedField)) {
+    selectedField = null;
+  }
+}
+
+// Start
+init();
+</script>
+
+</body>
+</html>
